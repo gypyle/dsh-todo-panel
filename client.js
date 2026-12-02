@@ -126,6 +126,13 @@ window.__ModuleLoader__.load({
           createdAt: typeof raw.createdAt === 'number' && Number.isFinite(raw.createdAt) ? raw.createdAt : Date.now(),
           dueAt: typeof raw.dueAt === 'number' && Number.isFinite(raw.dueAt) ? raw.dueAt : null,
           doneAt: typeof raw.doneAt === 'number' && Number.isFinite(raw.doneAt) ? raw.doneAt : null,
+          // Preserve agent provenance (see docs/AGENT-INTEGRATION-SPEC.md):
+          // without these, one panel save would strip fields the todo tool wrote.
+          source: raw.source === 'agent' ? 'agent' : 'user',
+          createdBySession: typeof raw.createdBySession === 'string' && raw.createdBySession !== ''
+            ? raw.createdBySession.slice(0, 128)
+            : null,
+          updatedAt: typeof raw.updatedAt === 'number' && Number.isFinite(raw.updatedAt) ? raw.updatedAt : null,
         })
       }
       return items

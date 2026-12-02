@@ -1,85 +1,52 @@
 /**
  * Host half of the Todos bundle.
  *
- * Owns durable storage: the todo list is a JSON file under the DSH home
- * directory (`<DSH_HOME>/dsh-todo-panel/items.json`), so items survive app
- * restarts on any port. The browser half reads and writes the list through
- * same-origin routes registered on the connection service, following the
- * pattern of shipped marketplace plugins.
+ * One store, three callers: the sidebar panel's same-origin routes, the
+ * `todo` agent tool, and a system-prompt section that tells top-level
+ * agents which todos are still open. Durable storage stays one JSON file
+ * under the DSH home directory, written atomically. The tool and the
+ * section are optional assemblies: a profile without the `tools` or
+ * `systemPrompt` services keeps the panel working.
  */
 import { homedir } from 'node:os'
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import z from '@deepseek-ai/schemastery'
+import { TodoStore, cleanItems } from './lib/store.js'
+import { renderSection } from './lib/section.js'
+import { buildTodoTool } from './lib/tool.js'
 
 const ROUTES = {
   get: '/api/dsh-todo-panel/items',
   put: '/api/dsh-todo-panel/items.save',
 }
-const ITEMS_MAX = 1000
-const TEXT_MAX = 500
 const READ_RETRY_MS = 100
 const READ_TRIES = 100
+
+/**
+ * Tunable knobs, editable in cordis.patch.yml. Booleans read with
+ * `!== false` so an unconfigured row behaves like the defaults.
+ */
+export const Config = z.object({
+  tools: z.boolean().default(true).desc('expose the `todo` agent tool'),
+  prompt: z.boolean().default(true).desc('contribute the pending-todos system-prompt section'),
+  promptMaxItems: z.natural().max(50).default(8).desc('todos listed in the section'),
+  promptMaxChars: z.natural().max(500).default(80).desc('characters kept per listed todo text'),
+  promptIncludeDone: z.boolean().default(false).desc('mention the done count in the section head'),
+  promptInSubagents: z.boolean().default(false).desc('also contribute the section to subagents'),
+  promptOrder: z.natural().default(9600).desc('system-prompt section order'),
+  promptLanguage: z.string().default('en').desc('section wrapper language: en or zh'),
+})
 
 function dshHome() {
   const set = process.env.DSH_HOME?.trim()
   return set ? set : join(homedir(), '.dsh')
 }
 
-function dataFile() {
-  return join(dshHome(), 'dsh-todo-panel', 'items.json')
-}
-
-/** IDs need only be unique strings; keep them short and char-safe. */
-function cleanId(value) {
-  return typeof value === 'string' && value.length > 0 && value.length <= 64 ? value : null
-}
-
-/** Coerce one stored entry into a well-formed todo; null drops it. */
-function cleanTodo(raw) {
-  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return null
-  const text = typeof raw.text === 'string' ? raw.text.trim().slice(0, TEXT_MAX) : ''
-  if (text === '') return null
-  const number = (value) => typeof value === 'number' && Number.isFinite(value) ? value : null
-  return {
-    id: cleanId(raw.id) ?? 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
-    text,
-    done: raw.done === true,
-    createdAt: number(raw.createdAt) ?? Date.now(),
-    dueAt: number(raw.dueAt),
-    doneAt: number(raw.doneAt),
-  }
-}
-
-/** Coerce a stored list; null means the file was unreadable or invalid. */
-function readItems() {
-  let raw
-  try {
-    raw = readFileSync(dataFile(), 'utf8')
-  } catch (error) {
-    // No file yet is a legitimate empty list (first use), not a failure.
-    if (error?.code === 'ENOENT') return []
-    return null
-  }
-  const parsed = JSON.parse(raw)
-  const list = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.items) ? parsed.items : null
-  if (list === null) return null
-  return list.slice(0, ITEMS_MAX).map(cleanTodo).filter((item) => item !== null)
-}
-
-/** Atomic write: the temp file sits beside the data file, so rename cannot
- *  cross volumes. A crash mid-write leaves the previous list intact. */
-function writeItems(items) {
-  const file = dataFile()
-  mkdirSync(join(file, '..'), { recursive: true })
-  const temp = file + '.tmp'
-  writeFileSync(temp, JSON.stringify({ v: 1, items }), 'utf8')
-  renameSync(temp, file)
-}
-
 const json = (body, status = 200) =>
   Response.json(body, { status, headers: { 'cache-control': 'no-store' } })
 
-function registerRoutes(register) {
+/** Panel routes over the shared store. */
+function registerRoutes(register, store) {
   register({
     // The connection API allows only GET/HEAD/POST; saving is a POST with a
     // distinct endpoint path, following the shipped marketplace plugins.
@@ -87,7 +54,7 @@ function registerRoutes(register) {
     methods: ['GET'],
     requestBody: 'buffered',
     fetch: async () => {
-      const items = readItems()
+      const items = store.read()
       return items === null ? json({ error: 'unreadable' }, 500) : json({ items })
     },
   })
@@ -100,9 +67,9 @@ function registerRoutes(register) {
       if (body === null || typeof body !== 'object' || !Array.isArray(body.items)) {
         return json({ error: 'not a list' }, 400)
       }
-      const items = body.items.slice(0, ITEMS_MAX).map(cleanTodo).filter((item) => item !== null)
+      const items = cleanItems(body.items) ?? []
       try {
-        writeItems(items)
+        store.write(items)
       } catch (error) {
         return json({ error: String(error?.message ?? error) }, 500)
       }
@@ -112,13 +79,11 @@ function registerRoutes(register) {
 }
 
 /**
- * Register the storage routes while this profile has a connection service.
+ * Register the panel routes while this profile has a connection service.
  * Re-registering after a reload can briefly conflict with the previous
  * activation, so registration retries on an "already registered" error.
- * @param ctx - host context providing `inject` and effects.
- * @returns cleanup through ctx.effect registration.
  */
-export function apply(ctx) {
+function registerConnectionRoutes(ctx, store) {
   ctx.inject?.(['connection'], (sub) => {
     let timer
     let gone = false
@@ -144,7 +109,7 @@ export function apply(ctx) {
           disposers.add(disposer)
           rolling.push(disposer)
           return disposer
-        })
+        }, store)
       } catch (error) {
         // Roll this attempt's partial registration back before any retry so a
         // later attempt starts from a clean route table.
@@ -159,4 +124,61 @@ export function apply(ctx) {
     }
     attempt(READ_TRIES)
   })
+}
+
+/** The `todo` agent tool over the shared store. */
+function registerTodoTool(ctx, store) {
+  ctx.inject?.(['tools'], (sub) => {
+    const dispose = sub.tools.register(buildTodoTool(store))
+    sub.effect?.(() => () => {
+      try {
+        if (typeof dispose === 'function') dispose()
+      } catch { /* best effort */ }
+    }, 'dsh-todo-panel: todo tool')
+  })
+}
+
+/**
+ * The pending-todos system-prompt section. Only top-level agents receive
+ * it (subagents would each pay the tokens), and only while something is
+ * active: an empty text withdraws the section instead of adding noise.
+ */
+function registerPromptSection(ctx, store, config) {
+  ctx.inject?.(['systemPrompt'], (sub) => {
+    const dispose = sub.systemPrompt.section({
+      name: 'dsh-todo-panel:todos',
+      order: config.promptOrder ?? 9600,
+      text: ({ agent } = {}) => {
+        if (agent == null) return ''
+        const depth = agent?.session?.header?.delegationDepth ?? 0
+        if (depth > 0 && config.promptInSubagents !== true) return ''
+        const items = store.read()
+        if (items === null) return ''
+        return renderSection(items, Date.now(), {
+          maxItems: config.promptMaxItems ?? 8,
+          maxChars: config.promptMaxChars ?? 80,
+          includeDone: config.promptIncludeDone === true,
+          language: config.promptLanguage ?? 'en',
+        })
+      },
+    })
+    sub.effect?.(() => () => {
+      try {
+        if (typeof dispose === 'function') dispose()
+      } catch { /* best effort */ }
+    }, 'dsh-todo-panel: pending-todos section')
+  })
+}
+
+/**
+ * Assemble the three callers over one store. Every registration lives on
+ * this plugin's context and is removed with it.
+ * @param ctx - host context providing `inject`, `effect` and effects.
+ * @param config - validated row config (see `Config`).
+ */
+export function apply(ctx, config = {}) {
+  const store = new TodoStore(join(dshHome(), 'dsh-todo-panel', 'items.json'))
+  registerConnectionRoutes(ctx, store)
+  if (config.tools !== false) registerTodoTool(ctx, store)
+  if (config.prompt !== false) registerPromptSection(ctx, store, config)
 }
