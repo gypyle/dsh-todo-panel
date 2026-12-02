@@ -28,6 +28,8 @@ dsh plugin --profile web add @guoyle/dsh-todo-panel
 
 While in development, install the local directory through **Plugins → Add plugin** in the app.
 
+A local-directory install links the checkout: run `npm install` inside the package first, so its dependencies resolve when the Host imports the entry at startup.
+
 ## 中文
 
 为 DeepSeek Harness 提供**待办事项**侧栏面板的插件。

@@ -15,6 +15,7 @@
 - The panel's client half preserves the new `source`, `createdBySession` and `updatedAt` fields when it saves the list.
 - `engines.dsh` narrowed to `^0.2.3-alpha.3`, the version the integration was verified against (the shipped `tools` and `systemPrompt` services); widen only after testing older releases.
 - README now distinguishes the `todo` tool from the built-in session-scoped `todo_write` tool.
+- README: local-directory installs need `npm install` inside the package so Host imports resolve.
 
 ### Fixed
 
