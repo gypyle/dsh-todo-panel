@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Todos",
-    "description": "Adds a Todos panel to the sidebar. Record todo items, mark them done, and give each an optional due time; the list highlights overdue and due-soon items with live time hints and All / Active / Done filters. Right-click any todo and choose \"Execute in workspace\" to start a new conversation in the chosen workspace with that todo (deadline included) as the prompt. Items are stored on this machine in a JSON file under the DSH home directory (.dsh/dsh-todo-panel/items.json) and survive app restarts and port changes.",
+    "description": "Adds a Todos panel to the sidebar. Record todo items, mark them done, and give each an optional due time; the list highlights overdue and due-soon items with live time hints and All / Active / Done filters. Right-click any todo and choose \"Execute in workspace\" to start a new conversation in the chosen workspace with that todo (deadline included) as the prompt. Items are stored on this machine in a JSON file under the DSH home directory (.dsh/dsh-todo-panel/items.json) and survive app restarts and port changes. The agent can read and update the same list through a `todo` tool, and top-level conversations get a pending-todos summary in their system prompt; both are configurable, and the summary sends item texts to the model provider.",
     "detail": "docs/DETAIL.md"
   }
 }
