@@ -37,6 +37,7 @@ window.__ModuleLoader__.load({
       'item.markDone': '把“{text}”标为已办',
       'item.markActive': '把“{text}”恢复为未办',
       'item.delete': '删除“{text}”',
+      'item.byAgent': 'AI 添加',
       'empty.title': '没有待办事项',
       'empty.body': '在上方输入内容，回车或点击“添加”。',
       'empty.active': '没有未办的待办事项。',
@@ -74,6 +75,7 @@ window.__ModuleLoader__.load({
       'item.markDone': 'Mark "{text}" as done',
       'item.markActive': 'Restore "{text}" to active',
       'item.delete': 'Delete "{text}"',
+      'item.byAgent': 'Added by AI',
       'empty.title': 'No todos yet',
       'empty.body': 'Type above and press Enter or Add.',
       'empty.active': 'No active todos.',
@@ -312,7 +314,13 @@ window.__ModuleLoader__.load({
         }),
         h('div', { className: 'dtp-row-main' },
           h('div', { className: 'dtp-row-text' }, todo.text),
-          todo.dueAt == null ? null : h(DueLabel, { todo, now, t, time })),
+          todo.dueAt == null && todo.source !== 'agent'
+            ? null
+            : h('div', { className: 'dtp-row-meta' },
+              todo.source === 'agent'
+                ? h('span', { className: 'dtp-agent', title: t('item.byAgent') }, t('item.byAgent'))
+                : null,
+              todo.dueAt == null ? null : h(DueLabel, { todo, now, t, time }))),
         h('button', {
           type: 'button',
           className: 'dtp-remove',
@@ -361,6 +369,25 @@ window.__ModuleLoader__.load({
           .then((stored) => { if (alive) { setItems(stored); setLoading(false) } })
           .catch(() => { if (alive) { setLoading(false); setStorageNotice('read') } })
         return () => { alive = false }
+      }, [])
+
+      // The todo agent tool (or another tab) can change the stored list;
+      // refresh when the page becomes visible again so both callers agree.
+      useEffect(() => {
+        let alive = true
+        const refresh = () => {
+          if (document.visibilityState !== 'visible') return
+          fetchItems()
+            .then((stored) => { if (alive) setItems(stored) })
+            .catch(() => { /* keep showing what we have */ })
+        }
+        window.addEventListener('focus', refresh)
+        document.addEventListener('visibilitychange', refresh)
+        return () => {
+          alive = false
+          window.removeEventListener('focus', refresh)
+          document.removeEventListener('visibilitychange', refresh)
+        }
       }, [])
 
       // One shared clock so due hints stay current while the page is open.
@@ -816,6 +843,24 @@ window.__ModuleLoader__.load({
 }
 
 .dtp-due svg { flex: none; }
+
+ .dtp-row-meta {
+   display: inline-flex;
+   flex-wrap: wrap;
+   align-items: center;
+   gap: 4px 8px;
+ }
+
+ .dtp-agent {
+   display: inline-flex;
+   align-items: center;
+   padding: 0 7px;
+   border-radius: 999px;
+   font-size: 11px;
+   line-height: 16px;
+   color: var(--dsw-alias-label-caption);
+   background: var(--dsw-alias-interactive-bg-hover);
+ }
 
 .dtp-due[data-tone='overdue'] { color: var(--dsw-alias-state-error-primary); }
 .dtp-due[data-tone='soon'] { color: var(--dsw-alias-state-warn-primary); }
