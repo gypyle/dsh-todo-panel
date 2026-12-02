@@ -14,6 +14,10 @@ A [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) bundle tha
 
 The panel is registered through the `sidebar.panellist` slot (the sidebar icon) and the keyed `main` slot (the page), so it appears beside the shipped panels and follows the host theme and language (zh / en).
 
+## vs. the built-in todo_write tool
+
+DeepSeek Harness also ships a first-party `todo_write` tool: a **session-scoped** plan that the owning agent rewrites wholesale and that lives in the session log. This plugin is the other half of the picture: a **machine-level** list the user curates in a panel, shared by every conversation and persistent across restarts. `todo_write` plans one session's work; `todo` reads and updates what the user actually has open. The two can coexist — their names differ.
+
 ## Install
 
 Once the package is on npm:
