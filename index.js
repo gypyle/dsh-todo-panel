@@ -27,14 +27,14 @@ const READ_TRIES = 100
  * `!== false` so an unconfigured row behaves like the defaults.
  */
 export const Config = z.object({
-  tools: z.boolean().default(true).desc('expose the `todo` agent tool'),
-  prompt: z.boolean().default(true).desc('contribute the pending-todos system-prompt section'),
-  promptMaxItems: z.natural().max(50).default(8).desc('todos listed in the section'),
-  promptMaxChars: z.natural().max(500).default(80).desc('characters kept per listed todo text'),
-  promptIncludeDone: z.boolean().default(false).desc('mention the done count in the section head'),
-  promptInSubagents: z.boolean().default(false).desc('also contribute the section to subagents'),
-  promptOrder: z.natural().default(9600).desc('system-prompt section order'),
-  promptLanguage: z.string().default('en').desc('section wrapper language: en or zh'),
+  tools: z.boolean().default(true).description('expose the `todo` agent tool'),
+  prompt: z.boolean().default(true).description('contribute the pending-todos system-prompt section'),
+  promptMaxItems: z.number().min(1).max(50).step(1).default(8).description('todos listed in the section'),
+  promptMaxChars: z.number().min(1).max(500).step(1).default(80).description('characters kept per listed todo text'),
+  promptIncludeDone: z.boolean().default(false).description('mention the done count in the section head'),
+  promptInSubagents: z.boolean().default(false).description('also contribute the section to subagents'),
+  promptOrder: z.number().min(0).max(99999).step(1).default(9600).description('system-prompt section order'),
+  promptLanguage: z.string().default('en').description('section wrapper language: en or zh'),
 })
 
 function dshHome() {
